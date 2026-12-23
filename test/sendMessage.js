@@ -20,8 +20,10 @@ describe('index.js', function() {
           context: {},
           log: console.log,
           ses: {
-            sendRawEmail: function(options, callback) {
-              callback(null, {status: "ok"});
+            sendRawEmail: async function(options) {
+              assert.ok(Buffer.isBuffer(options.RawMessage.Data));
+              assert.equal(options.RawMessage.Data.toString(), "message data");
+              return {status: "ok"};
             }
           }
         };
@@ -45,8 +47,8 @@ describe('index.js', function() {
           context: {},
           log: console.log,
           ses: {
-            sendRawEmail: function(options, callback) {
-              callback(true);
+            sendRawEmail: async function() {
+              throw new Error("mock AWS failure");
             }
           }
         };

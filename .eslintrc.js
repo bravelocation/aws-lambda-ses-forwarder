@@ -1,3 +1,5 @@
 module.exports = {
-    "extends": "google"
+    "extends": "google",
+    "env": {"node": true, "es2020": true},
+    "parserOptions": {"ecmaVersion": 2020}
 };
