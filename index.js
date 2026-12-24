@@ -1,7 +1,6 @@
 "use strict";
 
-const {S3} = require('@aws-sdk/client-s3');
-const {SES} = require('@aws-sdk/client-ses');
+var AWS = require('aws-sdk');
 
 console.log("AWS Lambda SES Forwarder // @arithmetric // Version 4.2.0");
 
@@ -113,8 +112,7 @@ exports.transformRecipients = function(data) {
     data.log({message: "Finishing process. No new recipients found for " +
       "original destinations: " + data.originalRecipients.join(", "),
       level: "info"});
-    data.recipients = [];
-    return Promise.resolve(data);
+    return data.callback();
   }
 
   data.recipients = newRecipients;
@@ -128,39 +126,44 @@ exports.transformRecipients = function(data) {
  *
  * @return {object} - Promise resolved with data.
  */
-exports.fetchMessage = async function(data) {
+exports.fetchMessage = function(data) {
   // Copying email object to ensure read permission
   data.log({level: "info", message: "Fetching email at s3://" +
     data.config.emailBucket + '/' + data.config.emailKeyPrefix +
     data.email.messageId});
-  const key = data.config.emailKeyPrefix + data.email.messageId;
-  try {
-    await data.s3.copyObject({
+  return new Promise(function(resolve, reject) {
+    data.s3.copyObject({
       Bucket: data.config.emailBucket,
-      CopySource: data.config.emailBucket + '/' + key,
-      Key: key,
+      CopySource: data.config.emailBucket + '/' + data.config.emailKeyPrefix +
+        data.email.messageId,
+      Key: data.config.emailKeyPrefix + data.email.messageId,
       ACL: 'private',
       ContentType: 'text/plain',
       StorageClass: 'STANDARD'
-    });
-  } catch (err) {
-    data.log({level: "error", message: "copyObject() returned error:",
-      error: err, stack: err.stack});
-    throw new Error("Error: Could not make readable copy of email.");
-  }
+    }, function(err) {
+      if (err) {
+        data.log({level: "error", message: "copyObject() returned error:",
+          error: err, stack: err.stack});
+        return reject(
+          new Error("Error: Could not make readable copy of email."));
+      }
 
-  try {
-    const result = await data.s3.getObject({
-      Bucket: data.config.emailBucket,
-      Key: key
+      // Load the raw email from S3
+      data.s3.getObject({
+        Bucket: data.config.emailBucket,
+        Key: data.config.emailKeyPrefix + data.email.messageId
+      }, function(err, result) {
+        if (err) {
+          data.log({level: "error", message: "getObject() returned error:",
+            error: err, stack: err.stack});
+          return reject(
+            new Error("Error: Failed to load message body from S3."));
+        }
+        data.emailData = result.Body.toString();
+        return resolve(data);
+      });
     });
-    data.emailData = await result.Body.transformToString();
-    return data;
-  } catch (err) {
-    data.log({level: "error", message: "getObject() returned error:",
-      error: err, stack: err.stack});
-    throw new Error("Error: Failed to load message body from S3.");
-  }
+  });
 };
 
 /**
@@ -246,27 +249,29 @@ exports.processMessage = function(data) {
  *
  * @return {object} - Promise resolved with data.
  */
-exports.sendMessage = async function(data) {
-  const params = {
+exports.sendMessage = function(data) {
+  var params = {
     Destinations: data.recipients,
     Source: data.originalRecipient,
     RawMessage: {
-      Data: Buffer.from(data.emailData)
+      Data: data.emailData
     }
   };
   data.log({level: "info", message: "sendMessage: Sending email via SES. " +
     "Original recipients: " + data.originalRecipients.join(", ") +
     ". Transformed recipients: " + data.recipients.join(", ") + "."});
-  try {
-    const result = await data.ses.sendRawEmail(params);
-    data.log({level: "info", message: "sendRawEmail() successful.",
-      result: result});
-    return data;
-  } catch (err) {
-    data.log({level: "error", message: "sendRawEmail() returned error.",
-      error: err, stack: err.stack});
-    throw new Error('Error: Email sending failed.');
-  }
+  return new Promise(function(resolve, reject) {
+    data.ses.sendRawEmail(params, function(err, result) {
+      if (err) {
+        data.log({level: "error", message: "sendRawEmail() returned error.",
+          error: err, stack: err.stack});
+        return reject(new Error('Error: Email sending failed.'));
+      }
+      data.log({level: "info", message: "sendRawEmail() successful.",
+        result: result});
+      resolve(data);
+    });
+  });
 };
 
 /**
@@ -303,55 +308,54 @@ exports.filterSpam = function(event) {
  *
  * @param {object} event - Lambda event from inbound email received by AWS SES.
  * @param {object} context - Lambda context object.
- * @return {Promise<void>} Resolves when the message has been handled.
+ * @param {object} callback - Lambda callback object.
+ * @param {object} overrides - Overrides for the default data, including the
+ * configuration, SES object, and S3 object.
  */
-exports.handler = async function(event, context) {
-  return exports.forward(event, context);
-};
+exports.handler = function(event, context, callback, overrides) {
 
-/**
- * Forward an email using the specified overrides.
- * @param {object} event - Lambda event from inbound SES email.
- * @param {object} context - Lambda context object.
- * @param {object} overrides - Optional configuration, SDK clients, and steps.
- * @return {Promise<void>} Resolves when forwarding has finished.
- */
-exports.forward = async function(event, context, overrides = {}) {
-  if (exports.filterSpam(event)) {
+  // Added spam filter - see https://github.com/arithmetric/aws-lambda-ses-forwarder/issues/99
+  if(exports.filterSpam(event)) {
+    callback();
     return;
   }
 
-  const steps = overrides.steps || [
+  var steps = overrides && overrides.steps ? overrides.steps :
+  [
     exports.parseEvent,
     exports.transformRecipients,
     exports.fetchMessage,
     exports.processMessage,
     exports.sendMessage
   ];
-  let data = {
+  var data = {
     event: event,
+    callback: callback,
     context: context,
-    config: overrides.config || defaultConfig,
-    log: overrides.log || console.log,
-    ses: overrides.ses || new SES({}),
-    s3: overrides.s3 || new S3({})
+    config: overrides && overrides.config ? overrides.config : defaultConfig,
+    log: overrides && overrides.log ? overrides.log : console.log,
+    ses: overrides && overrides.ses ? overrides.ses : new AWS.SES(),
+    s3: overrides && overrides.s3 ?
+      overrides.s3 : new AWS.S3({signatureVersion: 'v4'})
   };
-  const log = data.log;
-  try {
-    for (const step of steps) {
-      if (typeof step !== 'function') {
-        throw new Error("Error: Invalid promise item: " + step);
-      }
-      data = await step(data);
-      // No destination means the message should not be fetched or sent.
-      if (data && Array.isArray(data.recipients) && !data.recipients.length) {
-        return;
-      }
+  Promise.series(steps, data)
+    .then(function(data) {
+      data.log({level: "info", message: "Process finished successfully."});
+      return data.callback();
+    })
+    .catch(function(err) {
+      data.log({level: "error", message: "Step returned error: " + err.message,
+        error: err, stack: err.stack});
+      return data.callback(new Error("Error: Step returned error."));
+    });
+};
+
+Promise.series = function(promises, initValue) {
+  return promises.reduce(function(chain, promise) {
+    if (typeof promise !== 'function') {
+      return Promise.reject(new Error("Error: Invalid promise item: " +
+        promise));
     }
-    log({level: "info", message: "Process finished successfully."});
-  } catch (err) {
-    log({level: "error", message: "Step returned error: " + err.message,
-      error: err, stack: err.stack});
-    throw new Error("Error: Step returned error.", {cause: err});
-  }
+    return chain.then(promise);
+  }, Promise.resolve(initValue));
 };

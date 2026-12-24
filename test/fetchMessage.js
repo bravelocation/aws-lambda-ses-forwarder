@@ -25,11 +25,11 @@ describe('index.js', function() {
           },
           log: console.log,
           s3: {
-            copyObject: async function() {
-              return {};
+            copyObject: function(options, callback) {
+              callback(null);
             },
-            getObject: async function() {
-              return {Body: {transformToString: async () => "email data"}};
+            getObject: function(options, callback) {
+              callback(null, {Body: "email data"});
             }
           }
         };
@@ -55,11 +55,11 @@ describe('index.js', function() {
           },
           log: console.log,
           s3: {
-            copyObject: async function() {
-              throw new Error("mock AWS failure");
+            copyObject: function(options, callback) {
+              callback(true);
             },
-            getObject: async function() {
-              throw new Error("mock AWS failure");
+            getObject: function(options, callback) {
+              callback(true);
             }
           }
         };
@@ -83,11 +83,11 @@ describe('index.js', function() {
           },
           log: console.log,
           s3: {
-            copyObject: async function() {
-              return {};
+            copyObject: function(options, callback) {
+              callback(null);
             },
-            getObject: async function() {
-              throw new Error("mock AWS failure");
+            getObject: function(options, callback) {
+              callback(true);
             }
           }
         };

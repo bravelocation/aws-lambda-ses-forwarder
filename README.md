@@ -64,7 +64,6 @@ the email forwarding mapping from original destinations to new destination.
  - For the Lambda function code, run `npm ci --omit=dev` in the checked-out
  repository and zip `index.js`, `package.json` and `node_modules/` with the
  handler at the root of the archive. Upload the archive directly or via S3.
- The AWS SDK v3 clients are included as production dependencies.
 
  - Ensure Handler is set to `index.handler`.
 
@@ -173,7 +172,7 @@ after a few days to clean up the saved emails.
 
 ## Extending
 
-By loading aws-lambda-ses-forwarder as a module in a Lambda script, you can call the promise-returning `forward(event, context, overrides)` helper to
+By loading aws-lambda-ses-forwarder as a module in a Lambda script, you can
 override the default config settings, change the order in which to process
 tasks, and add functions as custom tasks.
 
@@ -183,14 +182,10 @@ email forwarding.
 - `log`: A function that accepts log messages for reporting. By default, this is
 set to `console.log`.
 - `steps`: An array of functions that should be executed to process and forward
-the email. Each step must return the data (or a promise for the data); errors should
-  be thrown or rejected. See `index.js` for the default set of steps.
+the email. See `index.js` for the default set of steps.
 
-See the [example](example) for how to provide configuration overrides to the
-async helper. It references the local migrated package; use
-`npm install --install-links` in the example directory when packaging it.
-
-For local validation with Node.js 26, run `npm ci` and `npm test`.
+See [example](https://github.com/arithmetric/aws-lambda-ses-forwarder/tree/master/example)
+for how to provide configuration as overrides.
 
 ## Troubleshooting
 

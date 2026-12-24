@@ -124,12 +124,12 @@ describe('index.js', function() {
               ]
             }
           },
+          callback: function() {
+            done();
+          },
           log: console.log
         };
-        index.transformRecipients(data).then(function(result) {
-          assert.deepStrictEqual(result.recipients, []);
-          done();
-        }).catch(done);
+        index.transformRecipients(data);
       });
 
     it('should support matching a name without domain',
@@ -165,12 +165,12 @@ describe('index.js', function() {
               ]
             }
           },
+          callback: function() {
+            done();
+          },
           log: console.log
         };
-        index.transformRecipients(data).then(function(result) {
-          assert.deepStrictEqual(result.recipients, []);
-          done();
-        }).catch(done);
+        index.transformRecipients(data);
       });
   });
 });

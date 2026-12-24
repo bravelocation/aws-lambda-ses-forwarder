@@ -4,20 +4,19 @@
   "description": "Serverless email forwarding using AWS Lambda and SES",
   "main": "index.js",
   "scripts": {
-    "check-coverage": "c8 check-coverage --statements 100 --include=index.js",
+    "check-coverage": "istanbul check-coverage --statements 100",
     "lint": "eslint *.js example/*.js test/*.js",
-    "test": "c8 --include=index.js --reporter=text --reporter=lcov mocha --check-leaks --timeout 3000"
+    "test": "istanbul cover _mocha -- --check-leaks --timeout 3000"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1196.0",
-    "@aws-sdk/client-ses": "^3.1196.0"
+    "aws-sdk": "~2.924.0"
   },
   "devDependencies": {
-    "c8": "^12.0.0",
     "coveralls": "^3.1.0",
     "eslint": "^7.28.0",
     "eslint-config-google": "~0.14.0",
-    "mocha": "^12.0.3"
+    "istanbul": "~0.4.5",
+    "mocha": "^9.0.0"
   },
   "engines": {
     "node": "26.x"
