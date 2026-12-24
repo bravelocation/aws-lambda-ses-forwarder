@@ -174,7 +174,9 @@ after a few days to clean up the saved emails.
 
 By loading aws-lambda-ses-forwarder as a module in a Lambda script, you can
 override the default config settings, change the order in which to process
-tasks, and add functions as custom tasks.
+tasks, and add functions as custom tasks. The handler returns a promise and
+accepts overrides as its third argument; custom steps must return data or a
+promise for data.
 
 The overrides object may have the following keys:
 - `config`: An object that defines the S3 storage location and mapping for

@@ -1,4 +1,3 @@
-
 /* global describe, it */
 
 var assert = require("assert");
@@ -8,87 +7,74 @@ var index = require("../index");
 
 describe('index.js', function() {
   describe('#handler()', function() {
-    it('mock data should result in a success', function(done) {
+    it('returns a promise and completes a successful forward', async function() {
       var event = JSON.parse(fs.readFileSync("test/assets/event.json"));
-      var context = {};
-      var callback = function() {
-        done();
-      };
+      var calls = [];
       var overrides = {
         s3: {
           copyObject: function(options, callback) {
+            calls.push("copy");
             callback(null);
           },
           getObject: function(options, callback) {
-            callback(null, {Body: "email data"});
+            calls.push("get");
+            callback(null, {Body: Buffer.from("email data")});
           }
         },
         ses: {
           sendRawEmail: function(options, callback) {
+            calls.push("send");
             callback(null, {status: "ok"});
           }
         },
         config: {
           emailBucket: "bucket",
           emailKeyPrefix: "prefix/",
-          forwardMapping: {
-            "info@example.com": [
-              "jim@example.com"
-            ]
-          }
+          forwardMapping: {"info@example.com": ["jim@example.com"]}
         }
       };
-      index.handler(event, context, callback, overrides);
+
+      assert.equal(index.handler.length, 2);
+      await index.handler(event, {}, overrides);
+      assert.deepStrictEqual(calls, ["copy", "get", "send"]);
     });
 
-    it('should accept functions as steps', function(done) {
-      var event = {};
-      var context = {};
-      var callback = function() {};
-      var overrides = {
-        steps: [
-          function(data) {
-            if (data && data.context) {
-              done();
-            }
-          }
-        ]
-      };
-      index.handler(event, context, callback, overrides);
+    it('should accept promise-returning custom steps', async function() {
+      var completed = false;
+      await index.handler({}, {}, {
+        steps: [function(data) {
+          assert.ok(data.context);
+          completed = true;
+          return Promise.resolve(data);
+        }]
+      });
+      assert.equal(completed, true);
     });
 
-    it('should report failure for invalid steps', function(done) {
-      var event = {};
-      var context = {};
-      var callback = function(err) {
-        done(err ? null : true);
-      };
-      var overrides = {
-        steps: [
-          1,
-          ['test']
-        ]
-      };
-      index.handler(event, context, callback, overrides);
+    it('should stop when there are no mapped recipients', async function() {
+      var event = JSON.parse(fs.readFileSync("test/assets/event.json"));
+      await index.handler(event, {}, {
+        config: {forwardMapping: {}},
+        s3: {copyObject: function() { assert.fail("Unexpected S3 call"); }},
+        ses: {sendRawEmail: function() { assert.fail("Unexpected SES call"); }}
+      });
     });
 
-    it('should report failure for steps passing an error', function(done) {
-      var event = {};
-      var context = {};
-      var callback = function(err) {
-        done(err ? null : true);
-      };
-      var overrides = {
-        steps: [
-          function(data, next) {
-            next(true, data);
-          }
-        ],
-        log: function() {
-          assert.ok(true, "custom log function called successfully");
-        }
-      };
-      index.handler(event, context, callback, overrides);
+    it('should resolve without processing spam messages', async function() {
+      var event = JSON.parse(fs.readFileSync("test/assets/event.json"));
+      event.Records[0].ses.receipt.virusVerdict = {status: "FAIL"};
+      await index.handler(event, {});
+    });
+
+    it('should reject for invalid steps', async function() {
+      await assert.rejects(index.handler({}, {}, {steps: [1, ['test']]}),
+        /Step returned error/);
+    });
+
+    it('should reject when a step fails', async function() {
+      await assert.rejects(index.handler({}, {}, {
+        steps: [function() { return Promise.reject(new Error("mock error")); }]
+      }), /Step returned error/);
     });
   });
 });
