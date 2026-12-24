@@ -112,7 +112,8 @@ exports.transformRecipients = function(data) {
     data.log({message: "Finishing process. No new recipients found for " +
       "original destinations: " + data.originalRecipients.join(", "),
       level: "info"});
-    return data.callback();
+    data.recipients = [];
+    return Promise.resolve(data);
   }
 
   data.recipients = newRecipients;
@@ -308,19 +309,17 @@ exports.filterSpam = function(event) {
  *
  * @param {object} event - Lambda event from inbound email received by AWS SES.
  * @param {object} context - Lambda context object.
- * @param {object} callback - Lambda callback object.
- * @param {object} overrides - Overrides for the default data, including the
- * configuration, SES object, and S3 object.
+ * @param {object} overrides - Optional overrides for the default data,
+ * including configuration, SES object, S3 object, and processing steps.
  */
-exports.handler = function(event, context, callback, overrides) {
+exports.handler = async function(event, context, overrides = {}) {
 
   // Added spam filter - see https://github.com/arithmetric/aws-lambda-ses-forwarder/issues/99
   if(exports.filterSpam(event)) {
-    callback();
     return;
   }
 
-  var steps = overrides && overrides.steps ? overrides.steps :
+  var steps = overrides.steps ? overrides.steps :
   [
     exports.parseEvent,
     exports.transformRecipients,
@@ -330,24 +329,23 @@ exports.handler = function(event, context, callback, overrides) {
   ];
   var data = {
     event: event,
-    callback: callback,
     context: context,
-    config: overrides && overrides.config ? overrides.config : defaultConfig,
-    log: overrides && overrides.log ? overrides.log : console.log,
-    ses: overrides && overrides.ses ? overrides.ses : new AWS.SES(),
-    s3: overrides && overrides.s3 ?
+    config: overrides.config ? overrides.config : defaultConfig,
+    log: overrides.log ? overrides.log : console.log,
+    ses: overrides.ses ? overrides.ses : new AWS.SES(),
+    s3: overrides.s3 ?
       overrides.s3 : new AWS.S3({signatureVersion: 'v4'})
   };
-  Promise.series(steps, data)
-    .then(function(data) {
+  try {
+    data = await Promise.series(steps, data);
+    if (data) {
       data.log({level: "info", message: "Process finished successfully."});
-      return data.callback();
-    })
-    .catch(function(err) {
-      data.log({level: "error", message: "Step returned error: " + err.message,
-        error: err, stack: err.stack});
-      return data.callback(new Error("Error: Step returned error."));
-    });
+    }
+  } catch (err) {
+    data.log({level: "error", message: "Step returned error: " + err.message,
+      error: err, stack: err.stack});
+    throw new Error("Error: Step returned error.");
+  }
 };
 
 Promise.series = function(promises, initValue) {
@@ -356,6 +354,11 @@ Promise.series = function(promises, initValue) {
       return Promise.reject(new Error("Error: Invalid promise item: " +
         promise));
     }
-    return chain.then(promise);
+    return chain.then(function(data) {
+      if (data && Array.isArray(data.recipients) && !data.recipients.length) {
+        return data;
+      }
+      return promise(data);
+    });
   }, Promise.resolve(initValue));
 };

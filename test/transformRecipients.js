@@ -114,7 +114,7 @@ describe('index.js', function() {
       });
 
     it('should exit if there are no new recipients',
-      function(done) {
+      async function() {
         var data = {
           recipients: ["noreply@example.com"],
           config: {
@@ -124,12 +124,10 @@ describe('index.js', function() {
               ]
             }
           },
-          callback: function() {
-            done();
-          },
           log: console.log
         };
-        index.transformRecipients(data);
+        var result = await index.transformRecipients(data);
+        assert.deepStrictEqual(result.recipients, []);
       });
 
     it('should support matching a name without domain',

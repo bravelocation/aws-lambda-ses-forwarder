@@ -59,11 +59,11 @@ the email forwarding mapping from original destinations to new destination.
 2. In AWS Lambda, add a new function and skip selecting a blueprint.
 
  - Name the function "SesForwarder" and optionally give it a description. Ensure
- Runtime is set to Node.js v8.10.
+ Runtime is set to Node.js 26.x.
 
- - For the Lambda function code, either copy and paste the contents of
- `index.js` into the inline code editor or zip the contents of the repository
- and upload them directly or via S3.
+ - For the Lambda function code, run `npm ci --omit=dev` in the checked-out
+ repository and zip `index.js`, `package.json` and `node_modules/` with the
+ handler at the root of the archive. Upload the archive directly or via S3.
 
  - Ensure Handler is set to `index.handler`.
 
@@ -174,7 +174,9 @@ after a few days to clean up the saved emails.
 
 By loading aws-lambda-ses-forwarder as a module in a Lambda script, you can
 override the default config settings, change the order in which to process
-tasks, and add functions as custom tasks.
+tasks, and add functions as custom tasks. The handler returns a promise and
+accepts overrides as its third argument; custom steps must return data or a
+promise for data.
 
 The overrides object may have the following keys:
 - `config`: An object that defines the S3 storage location and mapping for
